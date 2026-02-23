@@ -722,6 +722,14 @@ impl PosixRawReader {
     }
 
     fn select(&mut self, single_esc_abort: bool) -> Result<Event> {
+        // Drain BufReader's internal buffer before calling the raw select()
+        // syscall, which cannot see already-buffered bytes.  Without this,
+        // multi-character IME input on macOS stalls: the first character is
+        // read, the rest sit in the BufReader, and select() blocks on the
+        // (now-empty) fd waiting for new data.
+        if !self.tty_in.buffer().is_empty() {
+            return self.next_key(single_esc_abort).map(Event::KeyPress);
+        }
         let tty_in = self.as_fd();
         let sigwinch_pipe = self
             .tty_in
